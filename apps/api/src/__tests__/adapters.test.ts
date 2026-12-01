@@ -42,6 +42,23 @@ describe('Payment Rail Adapters & Circuit Breaker', () => {
       referenceId: 'CI12ABC345',
       receiptUrl: 'https://transactioninfo.ethiotelecom.et/receipt/CI12ABC345',
     });
+
+    // Real Telebirr Base64 EMVCo TLV receipt QR code
+    expect(
+      tb.parseInput('ODAxODAwMDIwNjAxMDI5MTAyMDEzMTgxMjQwMDBBNDE0MjQzMzE0NDMyNDUzMzQ2MzQ2MzA0RTk2OQ==')
+    ).toEqual({
+      referenceId: 'ABC1D2E3F4',
+      receiptUrl: 'https://transactioninfo.ethiotelecom.et/receipt/ABC1D2E3F4',
+    });
+
+    const userStyleB64 = Buffer.from(
+      `80180002060102910201338124100A${Buffer.from('DL21234567').toString('hex')}04E969`,
+      'latin1'
+    ).toString('base64');
+    expect(tb.parseInput(userStyleB64)).toEqual({
+      referenceId: 'DL21234567',
+      receiptUrl: 'https://transactioninfo.ethiotelecom.et/receipt/DL21234567',
+    });
   });
 
   it('auto-detects CBE, Telebirr, and Private Banks in AdapterRegistry', () => {
