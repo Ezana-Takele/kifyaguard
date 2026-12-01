@@ -199,11 +199,28 @@ export class VerificationService {
     let receipt;
     try {
       const breaker = this.adapters.getCircuitBreaker(provider);
-      receipt = await breaker.execute(() =>
-        adapter.verifyTransaction(req.rawInput, {
-          timeoutMs: this.options.adapterTimeoutMs,
-        })
-      );
+      const executeAttempt = () =>
+        breaker.execute(() =>
+          adapter.verifyTransaction(req.rawInput, {
+            timeoutMs: this.options.adapterTimeoutMs,
+          })
+        );
+
+      try {
+        receipt = await executeAttempt();
+      } catch (firstErr) {
+        if (
+          !req.isRetry &&
+          this.retryScheduler === null &&
+          firstErr instanceof TransientAdapterError &&
+          firstErr.statusCode !== 504
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          receipt = await executeAttempt();
+        } else {
+          throw firstErr;
+        }
+      }
     } catch (err) {
       // Release lock so retry or subsequent valid check can proceed
       await this.lockStore.releaseLock(provider, referenceId);
@@ -236,7 +253,10 @@ export class VerificationService {
           });
         }
 
-        return pendingRecord;
+        return {
+          ...pendingRecord,
+          diagnosticNote: err.message,
+        };
       }
 
       if (err instanceof AdapterInputError) {

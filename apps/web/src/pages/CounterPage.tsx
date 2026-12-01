@@ -104,6 +104,7 @@ export function CounterPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<OrderDto | null>(null);
   const [rawReceiptInput, setRawReceiptInput] = useState('');
+  const [lastAttempt, setLastAttempt] = useState<{ rawInput: string; provider?: PaymentProvider } | null>(null);
   const [verification, setVerification] = useState<VerificationDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [terminalError, setTerminalError] = useState<string | null>(null);
@@ -289,7 +290,10 @@ export function CounterPage() {
     }
   };
 
-  const submitVerification = async (payloadToVerify: string) => {
+  const submitVerification = async (
+    payloadToVerify: string,
+    providerOverride?: PaymentProvider
+  ) => {
     if (!token || !activeOrder) return;
     const trimmed = payloadToVerify.trim();
     if (trimmed.length < 3) {
@@ -299,8 +303,9 @@ export function CounterPage() {
 
     setBusy(true);
     setTerminalError(null);
+    const provider = providerOverride ?? (selectedRail === 'AUTO' ? undefined : selectedRail);
+    setLastAttempt({ rawInput: trimmed, provider });
     try {
-      const provider = selectedRail === 'AUTO' ? undefined : selectedRail;
       const res = await api.verifyOrder(token, activeOrder.id, trimmed, provider);
       setVerification(res.verification);
       setStep('RESULT');
@@ -318,6 +323,7 @@ export function CounterPage() {
     setActiveOrder(null);
     setVerification(null);
     setRawReceiptInput('');
+    setLastAttempt(null);
     setTerminalError(null);
     setAmountInput('0');
     setStep('AMOUNT');
@@ -522,9 +528,15 @@ export function CounterPage() {
             )}
 
             {isPending && (
-              <p className="mt-3 text-sm text-amber-200/90">
-                Bank verification server timed out or returned 503. Background BullMQ retry queued — this screen will update automatically via live SSE.
-              </p>
+              <div className="mt-4 w-full rounded-xl border border-amber-400/30 bg-amber-900/40 px-4 py-3 text-sm text-amber-100">
+                <p>
+                  Bank verification server did not respond in time.
+                  {verification.diagnosticNote ? ` (${verification.diagnosticNote})` : ''}
+                </p>
+                <p className="mt-1.5 text-xs text-amber-200/80">
+                  Tip: Ethio Telecom / CBE portals can rate-limit or time out from overseas cloud servers. You can retry now or check from your configured relay.
+                </p>
+              </div>
             )}
           </div>
 
@@ -555,7 +567,23 @@ export function CounterPage() {
             </div>
           </dl>
 
+          {terminalError && (
+            <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+              {terminalError}
+            </div>
+          )}
+
           <div className="mt-6 flex flex-col gap-2.5">
+            {isPending && activeOrder && lastAttempt && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => submitVerification(lastAttempt.rawInput, lastAttempt.provider)}
+                className="w-full rounded-xl bg-amber-400 py-3.5 text-sm font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50 transition"
+              >
+                {busy ? 'Retrying Bank Verification...' : 'Retry Bank Verification Now'}
+              </button>
+            )}
             <button
               type="button"
               onClick={resetForNextOrder}

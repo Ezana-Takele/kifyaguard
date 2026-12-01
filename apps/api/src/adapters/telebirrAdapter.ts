@@ -1,4 +1,9 @@
-import { htmlToPlainText, parseReceiptDate } from './liveParser.js';
+import {
+  buildReceiptFetchOptions,
+  formatFetchError,
+  htmlToPlainText,
+  parseReceiptDate,
+} from './liveParser.js';
 import { simulateSandboxVerification } from './sandboxSimulator.js';
 import {
   AdapterInputError,
@@ -167,14 +172,12 @@ export class TelebirrAdapter implements PaymentRailAdapter {
     const timer = setTimeout(() => controller.abort(), options.timeoutMs);
 
     try {
-      const response = await fetch(targetUrl, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          Accept: 'application/json, text/html, */*',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        },
-      });
+      const { url, init } = buildReceiptFetchOptions(
+        targetUrl,
+        'application/json, text/html, */*',
+        controller.signal
+      );
+      const response = await fetch(url, init);
 
       if (response.status >= 500) {
         throw new TransientAdapterError(`Telebirr endpoint returned HTTP ${response.status}`, response.status);
@@ -193,7 +196,7 @@ export class TelebirrAdapter implements PaymentRailAdapter {
         throw new TransientAdapterError(`Telebirr request timed out after ${options.timeoutMs}ms`, 504);
       }
       throw new TransientAdapterError(
-        `Telebirr network error: ${err instanceof Error ? err.message : 'Unknown error'}`,
+        `Telebirr network error: ${formatFetchError(err)}`,
         503
       );
     } finally {
@@ -208,11 +211,25 @@ export class TelebirrAdapter implements PaymentRailAdapter {
       throw new AdapterInputError('Telebirr receipt reference was not found on Ethio Telecom');
     }
 
-    // Handle bilingual Amharic + English labels (e.g. "Settled Amount / የተከፈለው መጠን 100.00 Birr")
-    const amountMatch =
-      plainText.match(/Settled\s*Amount[^0-9]{0,80}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ??
-      plainText.match(/Total\s*(?:Paid\s*)?Amount[^0-9]{0,80}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ??
-      plainText.match(/([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i);
+    const statusMatch = plainText.match(
+      /transaction\s*status[^A-Za-z]{0,40}?(Completed|Failed|Cancelled|Canceled|Reversed|Pending)/i
+    );
+    if (statusMatch && statusMatch[1].toLowerCase() !== 'completed') {
+      throw new AdapterInputError(`Telebirr transaction status is ${statusMatch[1]} (not Completed)`);
+    }
+
+    // Real Telebirr HTML uses a horizontal table header row ("Invoice No. ... Payment date ... Settled Amount")
+    // followed by the value row ("DL2106QRH5 02-12-2026 01:27:56 5 Birr"), where digits inside the Invoice No.
+    // would otherwise confuse greedy [^0-9] label matching.
+    const invoiceRowMatch = plainText.match(
+      /Invoice\s*No\.?[\s\S]{0,160}?Payment\s*date[\s\S]{0,160}?Settled\s*Amount\s+([A-Z0-9]{6,24})\s+([0-9]{1,2}[\-/][0-9]{1,2}[\-/][0-9]{4}(?:\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)\s+([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i
+    );
+
+    const amountMatch = invoiceRowMatch
+      ? ([invoiceRowMatch[0], invoiceRowMatch[3]] as RegExpMatchArray)
+      : plainText.match(/Settled\s*Amount[^0-9]{0,80}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ??
+        plainText.match(/Total\s*(?:Paid\s*)?Amount[^0-9]{0,80}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ??
+        plainText.match(/([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i);
 
     const receiverMatch =
       plainText.match(/Credited\s*party\s*account\s*no\.?[^0-9+*]{0,80}?([0-9+*]{4,24})/i) ??
@@ -222,9 +239,11 @@ export class TelebirrAdapter implements PaymentRailAdapter {
       /(?:Payer\s*Name|Debited\s*Party\s*Name|Customer\s*Name)[^A-Za-z]{0,40}?([A-Za-z][A-Za-z\s.]{1,60}?)(?=\s+(?:Payer|Credited|Transaction|Payment|Settled|Receipt|የ|$))/i
     );
 
-    const dateMatch = plainText.match(
-      /(?:Payment\s*Date|Transaction\s*(?:Date|Time)|Date)[^0-9]{0,80}?([0-9]{1,4}[\-/][0-9]{1,2}[\-/][0-9]{2,4}(?:[\s,]+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)/i
-    );
+    const dateMatch = invoiceRowMatch
+      ? ([invoiceRowMatch[0], invoiceRowMatch[2]] as RegExpMatchArray)
+      : plainText.match(
+          /(?:Payment\s*Date|Transaction\s*(?:Date|Time)|Date)[^0-9]{0,80}?([0-9]{1,4}[\-/][0-9]{1,2}[\-/][0-9]{2,4}(?:[\s,]+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)/i
+        );
 
     if (!amountMatch || !receiverMatch) {
       throw new AdapterInputError('Unable to parse live Telebirr receipt details');

@@ -119,3 +119,59 @@ export function parseReceiptDate(raw: string | null | undefined, nowMs = Date.no
   const fallback = new Date(trimmed);
   return Number.isNaN(fallback.getTime()) ? new Date(nowMs) : fallback;
 }
+
+/**
+ * Optionally routes bank/Telebirr receipt fetches through an Ethiopian-region HTTP relay
+ * when RECEIPT_PROXY_URL is configured (useful if cloud hosts are throttled/geoblocked).
+ */
+export function buildReceiptFetchOptions(
+  targetUrl: string,
+  acceptHeader: string,
+  signal: AbortSignal
+): { url: string; init: RequestInit } {
+  const proxyBase = process.env.RECEIPT_PROXY_URL?.trim();
+  const proxySecret = process.env.RECEIPT_PROXY_SECRET?.trim();
+
+  let finalUrl = targetUrl;
+  if (proxyBase) {
+    if (proxyBase.includes('{url}')) {
+      finalUrl = proxyBase.replace('{url}', encodeURIComponent(targetUrl));
+    } else {
+      const sep = proxyBase.includes('?')
+        ? proxyBase.endsWith('=') || proxyBase.endsWith('&')
+          ? ''
+          : '&'
+        : '?';
+      finalUrl = `${proxyBase}${sep}url=${encodeURIComponent(targetUrl)}`;
+    }
+  }
+
+  const headers: Record<string, string> = {
+    Accept: acceptHeader,
+    'Accept-Language': 'en-US,en;q=0.9',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+  };
+  if (proxyBase && proxySecret) {
+    headers['x-proxy-secret'] = proxySecret;
+  }
+
+  return {
+    url: finalUrl,
+    init: {
+      method: 'GET',
+      cache: 'no-store',
+      signal,
+      headers,
+    },
+  };
+}
+
+/**
+ * Extracts inner Node/undici cause codes (e.g. ETIMEDOUT, ECONNRESET) from fetch TypeErrors.
+ */
+export function formatFetchError(err: unknown): string {
+  if (!(err instanceof Error)) return 'Unknown error';
+  const cause = (err as Error & { cause?: { code?: string; message?: string } }).cause;
+  const detail = cause?.code ?? cause?.message;
+  return detail ? `${err.message} (${detail})` : err.message;
+}

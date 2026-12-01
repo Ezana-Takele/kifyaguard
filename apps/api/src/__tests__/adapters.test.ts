@@ -165,4 +165,48 @@ describe('Payment Rail Adapters & Circuit Breaker', () => {
       parseReceiptDate('02-12-2026 01:08:00', Date.parse('2026-12-01T22:15:00Z')).toISOString()
     ).toBe('2026-12-01T22:08:00.000Z');
   });
+
+  it('parses Telebirr horizontal invoice table HTML without hitting Invoice No digits or fee-inclusive total', () => {
+    const tbLive = new TelebirrAdapter(false);
+    const realStyleHtml = `
+      <table>
+        <tr><td>የከፋይ ስም/Payer Name</td><td>Abebe Bikila</td></tr>
+        <tr><td>የገንዘብ ተቀባይ ስም/Credited Party name</td><td>Boutique Owner</td></tr>
+        <tr><td>የገንዘብ ተቀባይ ቴሌብር ቁ./Credited party account no</td><td>2519****1629</td></tr>
+        <tr><td>የክፍያው ሁኔታ/transaction status</td><td>Completed</td></tr>
+      </table>
+      <table>
+        <tr>
+          <td>የክፍያ ቁጥር/Invoice No.</td>
+          <td>የክፍያ ቀን/Payment date</td>
+          <td>የተከፈለው መጠን/Settled Amount</td>
+        </tr>
+        <tr>
+          <td> DL2106QRH5</td>
+          <td> 02-12-2026 01:27:56</td>
+          <td> 5 Birr</td>
+        </tr>
+        <tr><td>የአገልግሎት ክፍያ/Service fee</td><td>0.87 Birr</td></tr>
+        <tr><td>ጠቅላላ የተከፈለ/Total Paid Amount</td><td>6 Birr</td></tr>
+      </table>
+    `;
+
+    const parsed = tbLive.extractFromLivePayload(
+      { referenceId: 'DL2106QRH5', receiptUrl: 'https://transactioninfo.ethiotelecom.et/receipt/DL2106QRH5' },
+      realStyleHtml
+    );
+
+    expect(parsed.settledAmount).toBe(5);
+    expect(parsed.recipientAccount).toBe('2519****1629');
+    expect(parsed.senderName).toBe('Abebe Bikila');
+    expect(parsed.txTimestamp.toISOString()).toBe('2026-12-01T22:27:56.000Z');
+
+    const pendingHtml = realStyleHtml.replace('Completed', 'Pending');
+    expect(() =>
+      tbLive.extractFromLivePayload(
+        { referenceId: 'DL2106QRH5', receiptUrl: 'https://transactioninfo.ethiotelecom.et/receipt/DL2106QRH5' },
+        pendingHtml
+      )
+    ).toThrow(/not Completed/i);
+  });
 });

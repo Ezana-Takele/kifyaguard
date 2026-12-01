@@ -1,5 +1,7 @@
 import {
+  buildReceiptFetchOptions,
   extractTextFromPdfBuffer,
+  formatFetchError,
   htmlToPlainText,
   parseReceiptDate,
 } from './liveParser.js';
@@ -108,14 +110,12 @@ export class CbeAdapter implements PaymentRailAdapter {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const response = await fetch(targetUrl, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          Accept: 'application/pdf, application/json, text/html, */*',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        },
-      });
+      const { url, init } = buildReceiptFetchOptions(
+        targetUrl,
+        'application/pdf, application/json, text/html, */*',
+        controller.signal
+      );
+      const response = await fetch(url, init);
 
       const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
 
@@ -149,7 +149,7 @@ export class CbeAdapter implements PaymentRailAdapter {
         throw new TransientAdapterError(`CBE request timed out after ${timeoutMs}ms`, 504);
       }
       throw new TransientAdapterError(
-        `CBE network error: ${err instanceof Error ? err.message : 'Unknown error'}`,
+        `CBE network error: ${formatFetchError(err)}`,
         503
       );
     } finally {
