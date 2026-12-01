@@ -1,56 +1,43 @@
 # KifyaGuard Multi-Device & Cloud Deployment Guide
 
-## Option 1: Try Immediately on Your Phone / Other Devices (Same Wi-Fi or HTTPS Tunnel)
+## Option 1: Vercel + Neon Postgres (Recommended — Single-Click Cloud & Phone HTTPS)
 
-### Important Note About Phone Cameras
-Mobile browsers (Chrome/Safari) block `getUserMedia()` camera QR scanning on plain `http://192.168.x.x` addresses and **only allow camera access over `https://` or `http://localhost`**.
-- **Best way to test from your phone right now (with HTTPS camera support):**
-  Run a free Cloudflare Quick Tunnel against your local Vite server (port `5173`):
-  ```bash
-  npx cloudflared tunnel --url http://localhost:5173
-  ```
-  It prints a public `https://....trycloudflare.com` URL. Open `<url>/counter` or `<url>/owner` on your phone—your phone's rear camera QR scanner and live SSE feed will both work immediately!
+KifyaGuard includes [`vercel.json`](./vercel.json) and [`api/index.mjs`](./api/index.mjs) so both the **React PWA** and **Fastify API** deploy together on **Vercel** with HTTPS (enabling phone camera QR scanning on any device).
 
-- **Same Wi-Fi (without HTTPS camera, or using "Scan QR Image" / Paste):**
-  Vite now binds to `0.0.0.0:5173` (`host: true`) and automatically proxies `/api` to your PC's backend (`localhost:3001`). Open `http://<YOUR_PC_LAN_IP>:5173/counter` from any device on the same Wi-Fi.
-
----
-
-## Option 2: Managed Cloud Database + Deployment (Render Blueprint)
-
-KifyaGuard includes a ready-to-deploy [`render.yaml`](./render.yaml) Blueprint provisioning:
-- **Managed PostgreSQL** (`kifyaguard-db`)
-- **Managed Redis** (`kifyaguard-redis`, required for atomic locks & BullMQ retries)
-- **Fastify API Service** (`kifyaguard-api`, auto-runs `prisma migrate deploy`)
-- **React PWA Frontend** (`kifyaguard-web`, proxies `/api/*` to the API with HTTPS)
-
-### Steps to Deploy on Render (or Supabase/Neon + Render):
-1. Push this repository to GitHub.
-2. In Render Dashboard -> **New +** -> **Blueprint**, connect your GitHub repo (`render.yaml` is auto-detected).
-3. Wait for `kifyaguard-db`, `kifyaguard-redis`, `kifyaguard-api`, and `kifyaguard-web` to build.
-4. Once `kifyaguard-api` is live, open its Shell (or run locally against the external `DATABASE_URL`) if you want demo seed data:
+### Steps:
+1. Push this repository to GitHub:
    ```bash
-   npm run db:seed
+   gh auth login
+   gh repo create kifyaguard --public --source=. --remote=origin --push
    ```
-   Or open `https://<your-web-url>/owner` and click **Register My Company** to create your live business account.
-5. Note: In `render.yaml`, update `destination: https://kifyaguard-api.onrender.com/api/*` if Render assigns a custom suffix to your API service name.
-
-### Using Supabase or Neon as Your PostgreSQL Database
-If you prefer **Supabase** or **Neon** (plus **Upstash** for Redis), copy `.env.example` and set:
-- `DATABASE_URL="postgresql://postgres.<project>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require"`
-- `REDIS_URL="rediss://default:<token>@<endpoint>.upstash.io:6379"`
-Then run:
-```bash
-npm run db:migrate
-```
+2. Go to [vercel.com](https://vercel.com) → **Add New → Project** → import your `kifyaguard` GitHub repository.
+3. Add a PostgreSQL database from Vercel Storage / Marketplace (**Neon Postgres** or **Supabase**), which sets `DATABASE_URL` automatically.
+   - *(Optional)* Add **Upstash Redis** from Vercel Marketplace (`REDIS_URL`) for distributed duplicate-reference locks across serverless instances.
+4. Set these Environment Variables in Vercel Project Settings:
+   - `JWT_SECRET` = any strong random 32+ character string
+   - `SANDBOX_MODE` = `true` (or `false` for live receipt scraping)
+   - `VITE_SANDBOX_MODE` = `true`
+   - `VITE_API_URL` = `""` (leave empty so frontend calls `/api/...` on the same Vercel HTTPS domain)
+5. Click **Deploy** — Vercel automatically builds `@kifyaguard/shared`, generates Prisma Client, builds the API & React PWA, and runs `prisma migrate deploy` against your Neon Postgres database.
+6. Open `https://<your-app>.vercel.app/owner` → click **Register My Company** to set up your live business, cashier PIN, and receiving accounts.
 
 ---
 
-## Option 3: Self-Hosted Full-Stack Docker Production Stack
+## Option 2: Try Immediately on Your Phone (Local Cloudflare HTTPS Tunnel)
 
-To run PostgreSQL, Redis, API, and Nginx-served PWA together on any VPS (DigitalOcean, AWS EC2, Hetzner, or local server):
+Mobile browsers require **HTTPS** for live camera QR scanning.
+1. Restart Vite so it listens on all interfaces:
+   ```bash
+   npm run dev --workspace=@kifyaguard/web
+   ```
+2. Run a free Cloudflare Quick Tunnel:
+   ```bash
+   npx cloudflared tunnel --url http://localhost:5173
+   ```
+   Open the printed `https://....trycloudflare.com/counter` URL on your phone.
 
-```bash
-docker compose -f docker-compose.prod.yml up -d --build
-```
-The full app will be live on port `8080` (`http://<server-ip>:8080/counter` and `/owner`), behind Nginx with SSE streaming enabled.
+---
+
+## Option 3: Persistent Worker Stack (Render Blueprint or Full-Stack Docker)
+- **Render Blueprint:** [`render.yaml`](./render.yaml) provisions PostgreSQL + Redis + Fastify (with persistent BullMQ background retries & SSE) + React PWA.
+- **Self-Hosted Docker:** `docker compose -f docker-compose.prod.yml up -d --build`.

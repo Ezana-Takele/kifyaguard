@@ -168,6 +168,25 @@ export function CounterPage() {
     };
   }, [token]);
 
+  // Fallback polling while PENDING_RETRY (supports serverless environments without persistent SSE)
+  useEffect(() => {
+    if (!token || !activeOrder || verification?.status !== 'PENDING_RETRY') return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await api.getOrder(token, activeOrder.id);
+        const latest = res.order.verifications[0];
+        if (latest && latest.status !== 'PENDING_RETRY') {
+          setVerification(latest);
+          if (latest.status === 'VERIFIED') playVerifiedChime();
+          else if (latest.status === 'REJECTED') playRejectedAlert();
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [token, activeOrder, verification?.status]);
+
   const numericAmount = useMemo(() => {
     const val = Number(amountInput);
     return Number.isFinite(val) ? val : 0;

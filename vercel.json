@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build --workspace=@kifyaguard/shared && npm run db:generate --workspace=@kifyaguard/api && npm run build --workspace=@kifyaguard/api && npm run build --workspace=@kifyaguard/web && if [ -n \"$DATABASE_URL\" ]; then npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma; fi",
+  "outputDirectory": "apps/web/dist",
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "{apps/api/dist/**,apps/api/prisma/**,packages/shared/dist/**,node_modules/.prisma/**,node_modules/@prisma/client/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api/|assets/|sw\\.js|workbox-.*|manifest\\.webmanifest|registerSW\\.js|icon\\.svg).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
