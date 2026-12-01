@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  BUSINESS_TYPES,
+  BUSINESS_TYPE_LABELS,
   PAYMENT_PROVIDERS,
   PROVIDER_LABELS,
   type AuthSessionUser,
+  type BusinessType,
   type PaymentProvider,
   type VerificationEventPayload,
 } from '@kifyaguard/shared';
@@ -17,6 +20,7 @@ import {
   LogOut,
   Pencil,
   Plus,
+  QrCode,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -24,6 +28,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { PaymentQrModal } from '../components/PaymentQrModal';
 import {
   api,
   type BranchOption,
@@ -54,26 +59,36 @@ export function OwnerPage() {
   });
 
   // Login / Register state
-  const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
-  const [email, setEmail] = useState('owner@tomoca.et');
-  const [password, setPassword] = useState('Password123!');
+  const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('REGISTER');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [regBusinessName, setRegBusinessName] = useState('');
+  const [regBusinessType, setRegBusinessType] = useState<BusinessType>('BOUTIQUE_FASHION');
   const [regEmail, setRegEmail] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regCity, setRegCity] = useState('Addis Ababa');
   const [regPassword, setRegPassword] = useState('');
   const [regBranchName, setRegBranchName] = useState('Main Branch');
   const [regBranchLocation, setRegBranchLocation] = useState('Addis Ababa');
   const [regCashierName, setRegCashierName] = useState('Counter Cashier');
   const [regCashierPin, setRegCashierPin] = useState('');
-  const [regProvider, setRegProvider] = useState<PaymentProvider>('CBE');
+  const [regProvider, setRegProvider] = useState<PaymentProvider>('TELEBIRR');
   const [regAccNumber, setRegAccNumber] = useState('');
   const [regAccName, setRegAccName] = useState('');
+  const [regAccounts, setRegAccounts] = useState<
+    Array<{ provider: PaymentProvider; accountNumber: string; accountName: string }>
+  >([]);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
 
   // Company profile editing state
   const [companyNameInput, setCompanyNameInput] = useState(user?.businessName ?? '');
+  const [companyTypeInput, setCompanyTypeInput] = useState<BusinessType>('RETAIL_SHOP');
   const [companyEmailInput, setCompanyEmailInput] = useState('');
+  const [companyPhoneInput, setCompanyPhoneInput] = useState('');
+  const [companyCityInput, setCompanyCityInput] = useState('Addis Ababa');
   const [companySavedMsg, setCompanySavedMsg] = useState<string | null>(null);
+  const [qrPreviewAccount, setQrPreviewAccount] = useState<MerchantAccountDto | null>(null);
 
   // Dashboard state
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -141,7 +156,10 @@ export function OwnerPage() {
       setAccounts(accRes.accounts);
       setStaff(staffRes.staff);
       setCompanyNameInput(merchantRes.merchant.businessName);
+      setCompanyTypeInput(merchantRes.merchant.businessType);
       setCompanyEmailInput(merchantRes.merchant.ownerEmail);
+      setCompanyPhoneInput(merchantRes.merchant.ownerPhone ?? '');
+      setCompanyCityInput(merchantRes.merchant.city);
     } catch (err) {
       if (err instanceof Error && err.message.includes('Unauthorized')) {
         localStorage.removeItem(OWNER_TOKEN_KEY);
@@ -224,12 +242,27 @@ export function OwnerPage() {
     }
   };
 
+  const handleAddRegAccountRow = () => {
+    const trimmedNum = regAccNumber.trim();
+    if (trimmedNum.length < 4) return;
+    setRegAccounts((prev) => [
+      ...prev,
+      {
+        provider: regProvider,
+        accountNumber: trimmedNum,
+        accountName: regAccName.trim() || regBusinessName.trim() || 'Merchant Account',
+      },
+    ]);
+    setRegAccNumber('');
+    setRegAccName('');
+  };
+
   const handleOwnerRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginLoading(true);
     setLoginError(null);
     try {
-      const accountsToCreate =
+      const pendingInline =
         regAccNumber.trim().length >= 4
           ? [
               {
@@ -238,17 +271,21 @@ export function OwnerPage() {
                 accountName: regAccName.trim() || regBusinessName.trim(),
               },
             ]
-          : undefined;
+          : [];
+      const accountsToCreate = [...regAccounts, ...pendingInline];
 
       const res = await api.ownerRegister({
         businessName: regBusinessName,
+        businessType: regBusinessType,
         ownerEmail: regEmail,
+        ownerPhone: regPhone.trim() || undefined,
+        city: regCity.trim() || 'Addis Ababa',
         password: regPassword,
         branchName: regBranchName,
         branchLocation: regBranchLocation,
         cashierName: regCashierName,
         cashierPin: regCashierPin,
-        accounts: accountsToCreate,
+        accounts: accountsToCreate.length > 0 ? accountsToCreate : undefined,
       });
 
       localStorage.setItem(OWNER_TOKEN_KEY, res.token);
@@ -271,13 +308,16 @@ export function OwnerPage() {
     try {
       const res = await api.updateMerchantProfile(token, {
         businessName: companyNameInput,
+        businessType: companyTypeInput,
         ownerEmail: companyEmailInput || undefined,
+        ownerPhone: companyPhoneInput.trim() || undefined,
+        city: companyCityInput.trim() || undefined,
       });
       localStorage.setItem(OWNER_TOKEN_KEY, res.token);
       localStorage.setItem(OWNER_USER_KEY, JSON.stringify(res.user));
       setToken(res.token);
       setUser(res.user);
-      setCompanySavedMsg('Company name & profile updated!');
+      setCompanySavedMsg('Company details updated!');
       setTimeout(() => setCompanySavedMsg(null), 3000);
     } catch (err) {
       setMgmtError(err instanceof Error ? err.message : 'Failed to update company profile');
@@ -488,19 +528,35 @@ export function OwnerPage() {
               </p>
 
               <form onSubmit={handleOwnerRegister} className="mt-4 space-y-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-400">Company / Business Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={regBusinessName}
-                    onChange={(e) => setRegBusinessName(e.target.value)}
-                    placeholder="e.g. Habesha Roasters PLC"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
-                  />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-400">Company / Business Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={regBusinessName}
+                      onChange={(e) => setRegBusinessName(e.target.value)}
+                      placeholder="e.g. Nuhamin Boutique"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-400">Business Type</label>
+                    <select
+                      value={regBusinessType}
+                      onChange={(e) => setRegBusinessType(e.target.value as BusinessType)}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                    >
+                      {BUSINESS_TYPES.map((bt) => (
+                        <option key={bt} value={bt}>
+                          {BUSINESS_TYPE_LABELS[bt]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-400">Owner Email</label>
                     <input
@@ -508,21 +564,42 @@ export function OwnerPage() {
                       required
                       value={regEmail}
                       onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="you@company.et"
+                      placeholder="you@business.et"
                       className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-400">Password (6+ chars)</label>
+                    <label className="mb-1 block text-xs font-medium text-slate-400">Phone Number</label>
                     <input
-                      type="password"
+                      type="tel"
+                      value={regPhone}
+                      onChange={(e) => setRegPhone(e.target.value)}
+                      placeholder="0911223344"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-400">City</label>
+                    <input
+                      type="text"
                       required
-                      minLength={6}
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
+                      value={regCity}
+                      onChange={(e) => setRegCity(e.target.value)}
                       className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-400">Password (6+ chars)</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -573,10 +650,45 @@ export function OwnerPage() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                    First Receiving Payment Address (Optional — add more inside)
-                  </p>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                      Receiving Payment Methods (Telebirr, CBE, etc.)
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleAddRegAccountRow}
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Add to List
+                    </button>
+                  </div>
+
+                  {regAccounts.length > 0 && (
+                    <div className="space-y-1">
+                      {regAccounts.map((acc, idx) => (
+                        <div
+                          key={`${acc.provider}-${acc.accountNumber}-${idx}`}
+                          className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-emerald-400">{acc.provider}</span>
+                            <span className="font-mono text-white">{acc.accountNumber}</span>
+                            <span className="text-slate-400">({acc.accountName})</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setRegAccounts((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-400 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <select
                       value={regProvider}
@@ -625,7 +737,7 @@ export function OwnerPage() {
         </main>
 
         <footer className="text-center text-[11px] text-slate-600">
-          Demo seed: owner@tomoca.et / Password123!
+          KifyaGuard · Non-custodial real-time payment verification
         </footer>
       </div>
     );
@@ -989,7 +1101,7 @@ export function OwnerPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
                 <div>
                   <label className="mb-1 block text-xs text-slate-400">Company / Business Name</label>
                   <input
@@ -1001,6 +1113,20 @@ export function OwnerPage() {
                   />
                 </div>
                 <div>
+                  <label className="mb-1 block text-xs text-slate-400">Business Type</label>
+                  <select
+                    value={companyTypeInput}
+                    onChange={(e) => setCompanyTypeInput(e.target.value as BusinessType)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  >
+                    {BUSINESS_TYPES.map((bt) => (
+                      <option key={bt} value={bt}>
+                        {BUSINESS_TYPE_LABELS[bt]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
                   <label className="mb-1 block text-xs text-slate-400">Owner Email</label>
                   <input
                     type="email"
@@ -1009,6 +1135,25 @@ export function OwnerPage() {
                     onChange={(e) => setCompanyEmailInput(e.target.value)}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
                   />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-slate-400">Phone / City</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="tel"
+                      value={companyPhoneInput}
+                      onChange={(e) => setCompanyPhoneInput(e.target.value)}
+                      placeholder="Phone"
+                      className="w-1/2 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={companyCityInput}
+                      onChange={(e) => setCompanyCityInput(e.target.value)}
+                      placeholder="City"
+                      className="w-1/2 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
                 <div className="flex items-end">
                   <button
@@ -1200,6 +1345,15 @@ export function OwnerPage() {
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
+                                onClick={() => setQrPreviewAccount(acc)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                                title="Show Receiving QR Code"
+                              >
+                                <QrCode className="h-3.5 w-3.5" />
+                                QR
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => {
                                   setEditingAccId(acc.id);
                                   setEditAccNumber(acc.accountNumber);
@@ -1364,6 +1518,12 @@ export function OwnerPage() {
           </section>
         )}
       </main>
+
+      <PaymentQrModal
+        account={qrPreviewAccount}
+        businessName={user.businessName}
+        onClose={() => setQrPreviewAccount(null)}
+      />
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from '../services/verificationRepository.js';
 import {
   VerificationService,
+  accountMatches,
   type RetryJobPayload,
   type RetryScheduler,
 } from '../services/verificationService.js';
@@ -349,5 +350,13 @@ describe('4-Point Fraud & Anti-Collusion VerificationService', () => {
     });
     expect(second.status).toBe('REJECTED');
     expect(second.rejectionReason).toBe('DUPLICATE_REFERENCE');
+  });
+
+  it('matches masked bank/Telebirr accounts safely and rejects mismatched masks', () => {
+    expect(accountMatches('TELEBIRR', '0901091629', '2519****1629')).toBe(true);
+    expect(accountMatches('TELEBIRR', '0901091629', '2519****9999')).toBe(false);
+    expect(accountMatches('CBE', '1000287786526', '1****6526')).toBe(true);
+    expect(accountMatches('CBE', '1000287786526', '1****0000')).toBe(false);
+    expect(accountMatches('CBE', '1000287786526', '***')).toBe(false);
   });
 });

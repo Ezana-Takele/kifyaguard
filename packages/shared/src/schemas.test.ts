@@ -30,15 +30,23 @@ describe('Shared Zod Schemas', () => {
   it('validates self-service owner registration and merchant profile updates', () => {
     expect(
       OwnerRegisterSchema.safeParse({
-        businessName: 'Habesha Roasters PLC',
-        ownerEmail: 'founder@habesharoasters.et',
+        businessName: 'Nuhamin Boutique',
+        businessType: 'BOUTIQUE_FASHION',
+        ownerEmail: 'founder@nuhamin.et',
+        ownerPhone: '0901091629',
+        city: 'Addis Ababa',
         password: 'Secret123!',
         cashierPin: '4321',
         accounts: [
           {
             provider: 'CBE',
             accountNumber: '1000555666777',
-            accountName: 'Habesha Roasters PLC',
+            accountName: 'Nuhamin Boutique',
+          },
+          {
+            provider: 'TELEBIRR',
+            accountNumber: '0901091629',
+            accountName: 'Nuhamin Boutique',
           },
         ],
       }).success

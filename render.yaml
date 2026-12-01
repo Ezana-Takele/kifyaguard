@@ -36,7 +36,7 @@ services:
       - key: CORS_ORIGIN
         value: "*"
       - key: SANDBOX_MODE
-        value: "true"
+        value: "false"
 
   - type: web
     name: kifyaguard-web
@@ -54,4 +54,4 @@ services:
       - key: VITE_API_URL
         value: ""
       - key: VITE_SANDBOX_MODE
-        value: "true"
+        value: "false"

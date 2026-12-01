@@ -116,7 +116,10 @@ export function registerAuthRoutes(app: FastifyInstance, prisma: PrismaClient): 
       const merchant = await tx.merchant.create({
         data: {
           businessName: data.businessName,
+          businessType: data.businessType,
           ownerEmail: normalizedEmail,
+          ownerPhone: data.ownerPhone?.trim() || null,
+          city: data.city,
           passwordHash,
         },
       });

@@ -1,3 +1,27 @@
+export const BUSINESS_TYPES = [
+  'CAFE_RESTAURANT',
+  'BOUTIQUE_FASHION',
+  'RETAIL_SHOP',
+  'PHARMACY',
+  'DELIVERY_KITCHEN',
+  'SUPERMARKET',
+  'SALON_SERVICE',
+  'OTHER',
+] as const;
+
+export type BusinessType = (typeof BUSINESS_TYPES)[number];
+
+export const BUSINESS_TYPE_LABELS: Record<BusinessType, string> = {
+  CAFE_RESTAURANT: 'Cafe / Restaurant',
+  BOUTIQUE_FASHION: 'Boutique / Fashion',
+  RETAIL_SHOP: 'Retail Shop / Mini-Market',
+  PHARMACY: 'Pharmacy / Clinic',
+  DELIVERY_KITCHEN: 'Delivery Kitchen',
+  SUPERMARKET: 'Supermarket / Wholesale',
+  SALON_SERVICE: 'Salon / Service Business',
+  OTHER: 'Other Business',
+};
+
 export const PAYMENT_PROVIDERS = [
   'CBE',
   'TELEBIRR',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  BUSINESS_TYPES,
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   REJECTION_REASONS,
@@ -7,6 +8,7 @@ import {
   VERIFICATION_STATUSES,
 } from './enums.js';
 
+export const BusinessTypeSchema = z.enum(BUSINESS_TYPES);
 export const PaymentProviderSchema = z.enum(PAYMENT_PROVIDERS);
 export const StaffRoleSchema = z.enum(STAFF_ROLES);
 export const OrderStatusSchema = z.enum(ORDER_STATUSES);
@@ -21,7 +23,10 @@ export type OwnerLoginInput = z.infer<typeof OwnerLoginSchema>;
 
 export const OwnerRegisterSchema = z.object({
   businessName: z.string().trim().min(2).max(120),
+  businessType: BusinessTypeSchema.default('RETAIL_SHOP'),
   ownerEmail: z.string().email(),
+  ownerPhone: z.string().trim().min(9).max(20).optional(),
+  city: z.string().trim().min(2).max(80).default('Addis Ababa'),
   password: z.string().min(6),
   branchName: z.string().trim().min(2).max(100).default('Main Branch'),
   branchLocation: z.string().trim().min(2).max(150).default('Addis Ababa'),
@@ -41,7 +46,10 @@ export type OwnerRegisterInput = z.infer<typeof OwnerRegisterSchema>;
 
 export const UpdateMerchantProfileSchema = z.object({
   businessName: z.string().trim().min(2).max(120),
+  businessType: BusinessTypeSchema.optional(),
   ownerEmail: z.string().email().optional(),
+  ownerPhone: z.string().trim().min(9).max(20).optional(),
+  city: z.string().trim().min(2).max(80).optional(),
 });
 export type UpdateMerchantProfileInput = z.infer<typeof UpdateMerchantProfileSchema>;
 

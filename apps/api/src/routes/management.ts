@@ -19,7 +19,10 @@ export function registerManagementRoutes(app: FastifyInstance, prisma: PrismaCli
       select: {
         id: true,
         businessName: true,
+        businessType: true,
         ownerEmail: true,
+        ownerPhone: true,
+        city: true,
         createdAt: true,
       },
     });
@@ -40,14 +43,22 @@ export function registerManagementRoutes(app: FastifyInstance, prisma: PrismaCli
         where: { id: request.user.merchantId },
         data: {
           businessName: parsed.data.businessName.trim(),
+          ...(parsed.data.businessType ? { businessType: parsed.data.businessType } : {}),
           ...(parsed.data.ownerEmail
             ? { ownerEmail: parsed.data.ownerEmail.toLowerCase().trim() }
             : {}),
+          ...(parsed.data.ownerPhone !== undefined
+            ? { ownerPhone: parsed.data.ownerPhone.trim() || null }
+            : {}),
+          ...(parsed.data.city ? { city: parsed.data.city.trim() } : {}),
         },
         select: {
           id: true,
           businessName: true,
+          businessType: true,
           ownerEmail: true,
+          ownerPhone: true,
+          city: true,
           createdAt: true,
         },
       });

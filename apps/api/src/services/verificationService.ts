@@ -50,10 +50,38 @@ export function normalizeAccountNumber(provider: PaymentProvider, account: strin
   const cleaned = account.replace(/[\s\-()]/g, '').trim();
   if (provider === 'TELEBIRR' || provider === 'MPESA') {
     if (cleaned.startsWith('+251')) return cleaned.slice(1);
-    if (cleaned.startsWith('09') && cleaned.length === 10) return `251${cleaned.slice(1)}`;
-    if (cleaned.startsWith('07') && cleaned.length === 10) return `251${cleaned.slice(1)}`;
+    if (cleaned.startsWith('09') && cleaned.length >= 10) return `251${cleaned.slice(1)}`;
+    if (cleaned.startsWith('07') && cleaned.length >= 10) return `251${cleaned.slice(1)}`;
   }
   return cleaned.toUpperCase();
+}
+
+/**
+ * Matches a merchant's registered account against a receipt's recipient account.
+ * Supports masked digits returned by real Ethiopian bank/Telebirr portals (e.g. "2519****1629" or "1****6526")
+ * while requiring exact matching when unmasked.
+ */
+export function accountMatches(
+  provider: PaymentProvider,
+  registeredAccount: string,
+  receiptAccount: string
+): boolean {
+  const normRegistered = normalizeAccountNumber(provider, registeredAccount);
+  const normReceipt = normalizeAccountNumber(provider, receiptAccount);
+
+  if (!normReceipt.includes('*')) {
+    return normRegistered === normReceipt;
+  }
+
+  // Require at least 4 visible (non-wildcard) characters to prevent overly broad masks
+  const visibleChars = normReceipt.replace(/\*/g, '');
+  if (visibleChars.length < 4) {
+    return false;
+  }
+
+  const escapedParts = normReceipt.split(/\*+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const wildcardRegex = new RegExp(`^${escapedParts.join('.*')}$`, 'i');
+  return wildcardRegex.test(normRegistered);
 }
 
 export class VerificationService {
@@ -227,9 +255,8 @@ export class VerificationService {
 
     // Check 1: Recipient Match against active merchant accounts for this provider
     const activeAccounts = await this.repo.findActiveAccounts(order.merchantId, provider);
-    const normalizedReceiptRecipient = normalizeAccountNumber(provider, receipt.recipientAccount);
-    const recipientMatches = activeAccounts.some(
-      (acc) => normalizeAccountNumber(provider, acc) === normalizedReceiptRecipient
+    const recipientMatches = activeAccounts.some((acc) =>
+      accountMatches(provider, acc, receipt.recipientAccount)
     );
 
     if (!recipientMatches) {

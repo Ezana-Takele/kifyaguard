@@ -1,3 +1,8 @@
+import {
+  extractTextFromPdfBuffer,
+  htmlToPlainText,
+  parseReceiptDate,
+} from './liveParser.js';
 import { simulateSandboxVerification } from './sandboxSimulator.js';
 import {
   AdapterInputError,
@@ -86,7 +91,10 @@ export class CbeAdapter implements PaymentRailAdapter {
       const response = await fetch(targetUrl, {
         method: 'GET',
         signal: controller.signal,
-        headers: { Accept: 'application/json, text/html' },
+        headers: {
+          Accept: 'application/json, text/html, application/pdf, */*',
+          'User-Agent': 'KifyaGuard/1.0',
+        },
       });
 
       if (response.status >= 500) {
@@ -94,6 +102,13 @@ export class CbeAdapter implements PaymentRailAdapter {
       }
       if (!response.ok) {
         throw new AdapterInputError(`CBE receipt not found (HTTP ${response.status})`);
+      }
+
+      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+      if (contentType.includes('application/pdf')) {
+        const buffer = Buffer.from(await response.arrayBuffer());
+        const pdfText = extractTextFromPdfBuffer(buffer);
+        return this.extractFromLiveText(parsed, pdfText);
       }
 
       const text = await response.text();
@@ -114,41 +129,59 @@ export class CbeAdapter implements PaymentRailAdapter {
     }
   }
 
-  private extractFromLivePayload(parsed: ParsedInput, payloadText: string): NormalizedReceipt {
-    // Attempt JSON first if CBE portal returns JSON API response, otherwise parse HTML text
-    try {
-      const json = JSON.parse(payloadText) as Record<string, unknown>;
-      const settledAmount = Number(json.amount ?? json.settledAmount ?? 0);
-      const recipientAccount = String(json.receiverAccount ?? json.recipientAccount ?? '');
-      const senderName = String(json.payerName ?? json.senderName ?? 'CBE Customer');
-      const txTimestamp = json.paymentDate ? new Date(String(json.paymentDate)) : new Date();
-      if (!Number.isFinite(settledAmount) || settledAmount <= 0 || !recipientAccount) {
-        throw new AdapterInputError('Incomplete CBE JSON receipt data');
+  extractFromLivePayload(parsed: ParsedInput, payloadText: string): NormalizedReceipt {
+    // Attempt JSON first if CBE portal returns JSON API response
+    const trimmed = payloadText.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        const json = JSON.parse(trimmed) as Record<string, unknown>;
+        const settledAmount = Number(json.amount ?? json.settledAmount ?? 0);
+        const recipientAccount = String(json.receiverAccount ?? json.recipientAccount ?? '');
+        const senderName = String(json.payerName ?? json.senderName ?? 'CBE Customer');
+        const txTimestamp = json.paymentDate ? parseReceiptDate(String(json.paymentDate)) : new Date();
+        if (!Number.isFinite(settledAmount) || settledAmount <= 0 || !recipientAccount) {
+          throw new AdapterInputError('Incomplete CBE JSON receipt data');
+        }
+        return {
+          provider: this.provider,
+          referenceId: parsed.referenceId,
+          settledAmount,
+          senderName,
+          recipientAccount,
+          txTimestamp,
+          rawReceiptUrl: parsed.receiptUrl,
+        };
+      } catch (err) {
+        if (err instanceof AdapterInputError) throw err;
       }
-      return {
-        provider: this.provider,
-        referenceId: parsed.referenceId,
-        settledAmount,
-        senderName,
-        recipientAccount,
-        txTimestamp,
-        rawReceiptUrl: parsed.receiptUrl,
-      };
-    } catch (err) {
-      if (err instanceof AdapterInputError) throw err;
     }
 
-    const amountMatch = payloadText.match(/Transferred Amount\s*[:\-]?\s*([0-9,]+(?:\.[0-9]+)?)\s*ETB/i);
-    const receiverMatch = payloadText.match(/Receiver(?:'s)? Account\s*[:\-]?\s*([0-9*]+)/i);
-    const payerMatch = payloadText.match(/Payer\s*[:\-]?\s*([A-Za-z\s]+)/i);
-    const dateMatch = payloadText.match(/Payment Date\s*[:\-]?\s*([0-9/\-:\sAMP]+)/i);
+    const plainText = htmlToPlainText(payloadText);
+    return this.extractFromLiveText(parsed, plainText);
+  }
+
+  private extractFromLiveText(parsed: ParsedInput, plainText: string): NormalizedReceipt {
+    const amountMatch = plainText.match(
+      /(?:Transferred Amount|Amount)\s*[:\-]?\s*([0-9,]+(?:\.[0-9]+)?)\s*(?:ETB|Birr)/i
+    );
+    const receiverMatch = plainText.match(
+      /(?:Receiver(?:'s)? Account|Receiver Account|Credited Account)\s*[:\-]?\s*([0-9*]{4,24})/i
+    );
+    const payerMatch = plainText.match(
+      /Payer\s*[:\-]?\s*([A-Za-z][A-Za-z\s.]{1,60}?)(?=\s+(?:Account|Payment|Reference|Transferred|Receiver|$))/i
+    );
+    const dateMatch = plainText.match(
+      /(?:Payment Date|Date)\s*(?:& Time)?\s*[:\-]?\s*([0-9]{1,4}[\-/][0-9]{1,2}[\-/][0-9]{2,4}(?:\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)/i
+    );
 
     if (!amountMatch || !receiverMatch) {
-      throw new AdapterInputError('Unable to parse live CBE receipt HTML');
+      throw new AdapterInputError('Unable to parse live CBE receipt details');
     }
 
     const settledAmount = Number(amountMatch[1].replace(/,/g, ''));
-    const parsedDate = dateMatch ? new Date(dateMatch[1].trim()) : new Date();
+    if (!Number.isFinite(settledAmount) || settledAmount <= 0) {
+      throw new AdapterInputError('Invalid amount in live CBE receipt');
+    }
 
     return {
       provider: this.provider,
@@ -156,7 +189,7 @@ export class CbeAdapter implements PaymentRailAdapter {
       settledAmount,
       senderName: payerMatch ? payerMatch[1].trim() : 'CBE Customer',
       recipientAccount: receiverMatch[1].trim(),
-      txTimestamp: Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate,
+      txTimestamp: parseReceiptDate(dateMatch?.[1]),
       rawReceiptUrl: parsed.receiptUrl,
     };
   }

@@ -68,4 +68,40 @@ describe('Payment Rail Adapters & Circuit Breaker', () => {
     expect(breaker.getState()).toBe('OPEN');
     await expect(breaker.execute(async () => 'ok')).rejects.toThrow(CircuitBreakerOpenError);
   });
+
+  it('parses live HTML CBE and Telebirr receipts with masked accounts and DD-MM-YYYY dates', () => {
+    const cbeLive = new CbeAdapter(false);
+    const cbeHtml = `
+      <table>
+        <tr><td>Payer</td><td>Abebe Kebede</td></tr>
+        <tr><td>Receiver Account</td><td>1****6526</td></tr>
+        <tr><td>Transferred Amount</td><td>1,250.50 ETB</td></tr>
+        <tr><td>Payment Date</td><td>01-12-2026 19:05:10</td></tr>
+      </table>
+    `;
+    const cbeParsed = cbeLive.extractFromLivePayload(
+      { referenceId: 'FT26LIVE1001', receiptUrl: 'https://mbreciept.cbe.com.et/?id=FT26LIVE1001' },
+      cbeHtml
+    );
+    expect(cbeParsed.settledAmount).toBe(1250.5);
+    expect(cbeParsed.recipientAccount).toBe('1****6526');
+    expect(cbeParsed.senderName).toBe('Abebe Kebede');
+
+    const tbLive = new TelebirrAdapter(false);
+    const tbHtml = `
+      <table>
+        <tr><td>Payer Name</td><td>Selamawit Tesfaye</td></tr>
+        <tr><td>Credited Party Account No</td><td>2519****1629</td></tr>
+        <tr><td>Settled Amount</td><td>450.00 Birr</td></tr>
+        <tr><td>Payment Date</td><td>01-12-2026 19:10:00</td></tr>
+      </table>
+    `;
+    const tbParsed = tbLive.extractFromLivePayload(
+      { referenceId: 'BKA7A89XYZ', receiptUrl: 'https://transactioninfo.ethiotelecom.et/receipt/BKA7A89XYZ' },
+      tbHtml
+    );
+    expect(tbParsed.settledAmount).toBe(450);
+    expect(tbParsed.recipientAccount).toBe('2519****1629');
+    expect(tbParsed.senderName).toBe('Selamawit Tesfaye');
+  });
 });

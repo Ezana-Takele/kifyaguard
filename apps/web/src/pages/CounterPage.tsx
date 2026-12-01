@@ -19,11 +19,13 @@ import {
   Landmark,
   LogOut,
   Plus,
+  QrCode,
   ShieldAlert,
   ShieldCheck,
   Store,
   XCircle,
 } from 'lucide-react';
+import { PaymentQrModal } from '../components/PaymentQrModal';
 import { QrScanner } from '../components/QrScanner';
 import { SandboxDemoBar } from '../components/SandboxDemoBar';
 import {
@@ -39,7 +41,7 @@ const TOKEN_KEY = 'kg_cashier_token';
 const USER_KEY = 'kg_cashier_user';
 const OWNER_TOKEN_KEY = 'kg_owner_token';
 const OWNER_USER_KEY = 'kg_owner_user';
-const SANDBOX_ENABLED = (import.meta.env.VITE_SANDBOX_MODE ?? 'true') === 'true';
+const SANDBOX_ENABLED = (import.meta.env.VITE_SANDBOX_MODE ?? 'false') === 'true';
 
 type Step = 'AMOUNT' | 'VERIFY' | 'RESULT';
 
@@ -98,6 +100,7 @@ export function CounterPage() {
   const [amountInput, setAmountInput] = useState('480');
   const [selectedRail, setSelectedRail] = useState<PaymentProvider | 'AUTO'>('AUTO');
   const [receivingAccounts, setReceivingAccounts] = useState<MerchantAccountDto[]>([]);
+  const [qrPreviewAccount, setQrPreviewAccount] = useState<MerchantAccountDto | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<OrderDto | null>(null);
   const [rawReceiptInput, setRawReceiptInput] = useState('');
@@ -353,7 +356,6 @@ export function CounterPage() {
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs">
                 <span className="font-medium text-slate-400">Staff PIN (4–6 digits)</span>
-                <span className="text-slate-500 font-mono">Demo: 1234 / 5678</span>
               </div>
               <div className="flex h-12 items-center justify-center rounded-xl border border-slate-700 bg-slate-950 px-4 font-mono text-2xl tracking-[0.5em] text-emerald-400">
                 {pin ? '•'.repeat(pin.length) : <span className="text-sm tracking-normal text-slate-600">Enter PIN</span>}
@@ -723,23 +725,33 @@ export function CounterPage() {
                             · {acc.accountName}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyAccount(acc.id, acc.accountNumber)}
-                          className="ml-2 inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800 shrink-0"
-                        >
-                          {copiedId === acc.id ? (
-                            <>
-                              <Check className="h-3 w-3 text-emerald-400" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              Copy
-                            </>
-                          )}
-                        </button>
+                        <div className="ml-2 flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setQrPreviewAccount(acc)}
+                            className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/20"
+                          >
+                            <QrCode className="h-3 w-3" />
+                            QR
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyAccount(acc.id, acc.accountNumber)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
+                          >
+                            {copiedId === acc.id ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-400" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                Copy
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -806,13 +818,17 @@ export function CounterPage() {
                 </span>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {visibleReceivingAccounts.map((acc) => (
-                    <span
+                    <button
                       key={acc.id}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-slate-200"
+                      type="button"
+                      onClick={() => setQrPreviewAccount(acc)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-slate-200 hover:border-emerald-500/50 transition"
+                      title="Show Receiving Payment QR"
                     >
+                      <QrCode className="h-3 w-3 text-emerald-400" />
                       <span className="text-emerald-400 font-bold">{acc.provider}:</span>
                       {acc.accountNumber}
-                    </span>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -867,6 +883,13 @@ export function CounterPage() {
           </>
         )}
       </main>
+
+      <PaymentQrModal
+        account={qrPreviewAccount}
+        amount={activeOrder?.expectedAmount ?? numericAmount}
+        businessName={user.businessName}
+        onClose={() => setQrPreviewAccount(null)}
+      />
     </div>
   );
 }

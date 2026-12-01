@@ -1,5 +1,6 @@
 import type {
   AuthSessionUser,
+  BusinessType,
   PaymentProvider,
   RejectionReason,
   VerificationStatus,
@@ -125,7 +126,10 @@ export const api = {
 
   ownerRegister: (payload: {
     businessName: string;
+    businessType: BusinessType;
     ownerEmail: string;
+    ownerPhone?: string;
+    city: string;
     password: string;
     branchName: string;
     branchLocation: string;
@@ -144,15 +148,37 @@ export const api = {
 
   getMerchantProfile: (token: string) =>
     request<{
-      merchant: { id: string; businessName: string; ownerEmail: string; createdAt: string };
+      merchant: {
+        id: string;
+        businessName: string;
+        businessType: BusinessType;
+        ownerEmail: string;
+        ownerPhone: string | null;
+        city: string;
+        createdAt: string;
+      };
     }>('/api/v1/merchant', { token }),
 
   updateMerchantProfile: (
     token: string,
-    payload: { businessName: string; ownerEmail?: string }
+    payload: {
+      businessName: string;
+      businessType?: BusinessType;
+      ownerEmail?: string;
+      ownerPhone?: string;
+      city?: string;
+    }
   ) =>
     request<{
-      merchant: { id: string; businessName: string; ownerEmail: string; createdAt: string };
+      merchant: {
+        id: string;
+        businessName: string;
+        businessType: BusinessType;
+        ownerEmail: string;
+        ownerPhone: string | null;
+        city: string;
+        createdAt: string;
+      };
       token: string;
       user: AuthSessionUser;
     }>('/api/v1/merchant', {

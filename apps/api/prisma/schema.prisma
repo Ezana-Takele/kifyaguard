@@ -38,7 +38,10 @@ enum VerificationStatus {
 model Merchant {
   id           String   @id @default(cuid())
   businessName String   @map("business_name")
+  businessType String   @default("RETAIL_SHOP") @map("business_type")
   ownerEmail   String   @unique @map("owner_email")
+  ownerPhone   String?  @map("owner_phone")
+  city         String   @default("Addis Ababa")
   passwordHash String   @map("password_hash")
   createdAt    DateTime @default(now()) @map("created_at")
 

@@ -1,3 +1,4 @@
+import { htmlToPlainText, parseReceiptDate } from './liveParser.js';
 import { simulateSandboxVerification } from './sandboxSimulator.js';
 import {
   AdapterInputError,
@@ -72,11 +73,10 @@ export class TelebirrAdapter implements PaymentRailAdapter {
     }
 
     // Standard TB... refs or real Telebirr alphanumeric transaction IDs (e.g. BKA7A89XYZ)
-    // Skip prefixes belonging to other banks (FT, AW, DS, BOA, MP, CP)
     if (
-      (/^TB[A-Z0-9]{6,24}$/i.test(trimmed) ||
-        /^telebirr:/i.test(trimmed) ||
-        (/^[A-Z0-9]{8,20}$/i.test(trimmed) && !/^(FT|AW|DS|BOA|MP|CP)/i.test(trimmed)))
+      /^TB[A-Z0-9]{6,24}$/i.test(trimmed) ||
+      /^telebirr:/i.test(trimmed) ||
+      (/^[A-Z0-9]{8,20}$/i.test(trimmed) && !/^(FT|AW|DS|BOA|MP|CP)/i.test(trimmed))
     ) {
       const cleaned = trimmed.replace(/^telebirr:/i, '').trim();
       const match = cleaned.match(TELEBIRR_REF_REGEX);
@@ -116,7 +116,10 @@ export class TelebirrAdapter implements PaymentRailAdapter {
       const response = await fetch(targetUrl, {
         method: 'GET',
         signal: controller.signal,
-        headers: { Accept: 'application/json, text/html' },
+        headers: {
+          Accept: 'application/json, text/html, */*',
+          'User-Agent': 'KifyaGuard/1.0',
+        },
       });
 
       if (response.status >= 500) {
@@ -127,23 +130,7 @@ export class TelebirrAdapter implements PaymentRailAdapter {
       }
 
       const text = await response.text();
-      const amountMatch = text.match(/Settled Amount\s*[:\-]?\s*([0-9,]+(?:\.[0-9]+)?)\s*Birr/i);
-      const receiverMatch = text.match(/Credited Party Account No\s*[:\-]?\s*([0-9*]+)/i);
-      const payerMatch = text.match(/Payer Name\s*[:\-]?\s*([A-Za-z\s]+)/i);
-
-      if (!amountMatch || !receiverMatch) {
-        throw new AdapterInputError('Unable to parse live Telebirr receipt');
-      }
-
-      return {
-        provider: this.provider,
-        referenceId: parsed.referenceId,
-        settledAmount: Number(amountMatch[1].replace(/,/g, '')),
-        senderName: payerMatch ? payerMatch[1].trim() : 'Telebirr User',
-        recipientAccount: receiverMatch[1].trim(),
-        txTimestamp: new Date(),
-        rawReceiptUrl: parsed.receiptUrl,
-      };
+      return this.extractFromLivePayload(parsed, text);
     } catch (err) {
       if (err instanceof AdapterInputError || err instanceof TransientAdapterError) {
         throw err;
@@ -158,5 +145,41 @@ export class TelebirrAdapter implements PaymentRailAdapter {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  extractFromLivePayload(parsed: ParsedInput, payloadText: string): NormalizedReceipt {
+    const plainText = htmlToPlainText(payloadText);
+
+    const amountMatch = plainText.match(
+      /(?:Settled Amount|Total Paid Amount|Total Amount|Amount)\s*[:\-]?\s*([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i
+    );
+    const receiverMatch = plainText.match(
+      /(?:Credited Party Account No|Credited Party Account|Credited Account|Receiver Account|To Account)\s*[:\-]?\s*([0-9+*]{4,24})/i
+    );
+    const payerMatch = plainText.match(
+      /(?:Payer Name|Debited Party Name|Customer Name)\s*[:\-]?\s*([A-Za-z][A-Za-z\s.]{1,60}?)(?=\s+(?:Payer|Credited|Transaction|Payment|Settled|Receipt|$))/i
+    );
+    const dateMatch = plainText.match(
+      /(?:Payment Date|Transaction Date|Date)\s*[:\-]?\s*([0-9]{1,4}[\-/][0-9]{1,2}[\-/][0-9]{2,4}(?:\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)/i
+    );
+
+    if (!amountMatch || !receiverMatch) {
+      throw new AdapterInputError('Unable to parse live Telebirr receipt details');
+    }
+
+    const settledAmount = Number(amountMatch[1].replace(/,/g, ''));
+    if (!Number.isFinite(settledAmount) || settledAmount <= 0) {
+      throw new AdapterInputError('Invalid amount in live Telebirr receipt');
+    }
+
+    return {
+      provider: this.provider,
+      referenceId: parsed.referenceId,
+      settledAmount,
+      senderName: payerMatch ? payerMatch[1].trim() : 'Telebirr User',
+      recipientAccount: receiverMatch[1].trim(),
+      txTimestamp: parseReceiptDate(dateMatch?.[1]),
+      rawReceiptUrl: parsed.receiptUrl,
+    };
   }
 }
