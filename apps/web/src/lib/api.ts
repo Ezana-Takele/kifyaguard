@@ -48,6 +48,7 @@ export interface VerificationDto {
   rejectionReason: RejectionReason | null;
   txTimestamp: string | null;
   verifiedAt: string;
+  diagnosticNote?: string;
   branchId?: string;
   branchName?: string;
   cashierId?: string;

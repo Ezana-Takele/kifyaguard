@@ -61,7 +61,7 @@ export class CbeAdapter implements PaymentRailAdapter {
       const ref = match[1].toUpperCase();
       return {
         referenceId: ref,
-        receiptUrl: `https://mbreciept.cbe.com.et/?id=${encodeURIComponent(ref)}`,
+        receiptUrl: `https://apps.cbe.com.et:100/?id=${encodeURIComponent(ref)}`,
       };
     }
 
@@ -74,37 +74,65 @@ export class CbeAdapter implements PaymentRailAdapter {
   ): Promise<NormalizedReceipt> {
     const parsed = this.parseInput(input);
     if (!parsed) {
-      throw new AdapterInputError('Input is not a valid CBE reference ID or mbreciept.cbe.com.et URL');
+      throw new AdapterInputError('Input is not a valid CBE reference ID or CBE receipt URL');
     }
 
     if (this.sandboxMode) {
       return simulateSandboxVerification(this.provider, input, parsed, options.timeoutMs);
     }
 
-    const targetUrl =
-      parsed.receiptUrl ?? `https://mbreciept.cbe.com.et/?id=${encodeURIComponent(parsed.referenceId)}`;
+    const primaryUrl =
+      parsed.receiptUrl ?? `https://apps.cbe.com.et:100/?id=${encodeURIComponent(parsed.referenceId)}`;
 
+    try {
+      return await this.fetchAndParse(primaryUrl, parsed, options.timeoutMs);
+    } catch (err) {
+      // Fallback from legacy mbreciept.cbe.com.et 404 to apps.cbe.com.et:100
+      if (
+        err instanceof AdapterInputError &&
+        primaryUrl.includes('mbreciept.cbe.com.et')
+      ) {
+        const fallbackUrl = `https://apps.cbe.com.et:100/?id=${encodeURIComponent(parsed.referenceId)}`;
+        return await this.fetchAndParse(fallbackUrl, parsed, options.timeoutMs);
+      }
+      throw err;
+    }
+  }
+
+  private async fetchAndParse(
+    targetUrl: string,
+    parsed: ParsedInput,
+    timeoutMs: number
+  ): Promise<NormalizedReceipt> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const response = await fetch(targetUrl, {
         method: 'GET',
         signal: controller.signal,
         headers: {
-          Accept: 'application/json, text/html, application/pdf, */*',
-          'User-Agent': 'KifyaGuard/1.0',
+          Accept: 'application/pdf, application/json, text/html, */*',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         },
       });
 
+      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+
       if (response.status >= 500) {
+        if (contentType.includes('application/json')) {
+          const errText = await response.text().catch(() => '');
+          if (errText.toLowerCase().includes('receipt link is not correct')) {
+            throw new AdapterInputError('CBE receipt link or reference ID is not valid');
+          }
+        }
         throw new TransientAdapterError(`CBE endpoint returned HTTP ${response.status}`, response.status);
       }
+
       if (!response.ok) {
         throw new AdapterInputError(`CBE receipt not found (HTTP ${response.status})`);
       }
 
-      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
       if (contentType.includes('application/pdf')) {
         const buffer = Buffer.from(await response.arrayBuffer());
         const pdfText = extractTextFromPdfBuffer(buffer);
@@ -118,7 +146,7 @@ export class CbeAdapter implements PaymentRailAdapter {
         throw err;
       }
       if (err instanceof Error && err.name === 'AbortError') {
-        throw new TransientAdapterError(`CBE request timed out after ${options.timeoutMs}ms`, 504);
+        throw new TransientAdapterError(`CBE request timed out after ${timeoutMs}ms`, 504);
       }
       throw new TransientAdapterError(
         `CBE network error: ${err instanceof Error ? err.message : 'Unknown error'}`,
@@ -130,11 +158,13 @@ export class CbeAdapter implements PaymentRailAdapter {
   }
 
   extractFromLivePayload(parsed: ParsedInput, payloadText: string): NormalizedReceipt {
-    // Attempt JSON first if CBE portal returns JSON API response
     const trimmed = payloadText.trim();
     if (trimmed.startsWith('{')) {
       try {
         const json = JSON.parse(trimmed) as Record<string, unknown>;
+        if (json.status === 'failed' || json.error === true) {
+          throw new AdapterInputError(String(json.message ?? 'CBE receipt not found'));
+        }
         const settledAmount = Number(json.amount ?? json.settledAmount ?? 0);
         const recipientAccount = String(json.receiverAccount ?? json.recipientAccount ?? '');
         const senderName = String(json.payerName ?? json.senderName ?? 'CBE Customer');
@@ -161,17 +191,21 @@ export class CbeAdapter implements PaymentRailAdapter {
   }
 
   private extractFromLiveText(parsed: ParsedInput, plainText: string): NormalizedReceipt {
-    const amountMatch = plainText.match(
-      /(?:Transferred Amount|Amount)\s*[:\-]?\s*([0-9,]+(?:\.[0-9]+)?)\s*(?:ETB|Birr)/i
-    );
-    const receiverMatch = plainText.match(
-      /(?:Receiver(?:'s)? Account|Receiver Account|Credited Account)\s*[:\-]?\s*([0-9*]{4,24})/i
-    );
+    const amountMatch =
+      plainText.match(/(?:Transferred Amount|Amount)\s*[:\-]?\s*([0-9,]+(?:\.[0-9]+)?)\s*(?:ETB|Birr)/i) ??
+      plainText.match(/(?:ETB|Birr)\s*([0-9,]+(?:\.[0-9]+)?)/i);
+
+    // Real CBE PDF layout puts Receiver <Name> then Account <1****6526>
+    const receiverMatch =
+      plainText.match(/(?:Receiver(?:'s)? Account|Receiver Account|Credited Account)\s*[:\-]?\s*([0-9*]{4,24})/i) ??
+      plainText.match(/Receiver\s+[^0-9]{2,120}?Account\s*[:\-]?\s*([0-9*]{4,24})/i);
+
     const payerMatch = plainText.match(
       /Payer\s*[:\-]?\s*([A-Za-z][A-Za-z\s.]{1,60}?)(?=\s+(?:Account|Payment|Reference|Transferred|Receiver|$))/i
     );
+
     const dateMatch = plainText.match(
-      /(?:Payment Date|Date)\s*(?:& Time)?\s*[:\-]?\s*([0-9]{1,4}[\-/][0-9]{1,2}[\-/][0-9]{2,4}(?:\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)/i
+      /(?:Payment Date(?:\s*&?\s*Time)?|Date)\s*[:\-]?\s*([0-9]{1,4}[\-/][0-9]{1,2}[\-/][0-9]{2,4}(?:[\s,]+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)/i
     );
 
     if (!amountMatch || !receiverMatch) {

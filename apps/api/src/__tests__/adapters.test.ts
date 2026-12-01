@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CbeAdapter } from '../adapters/cbeAdapter.js';
 import { CircuitBreaker, CircuitBreakerOpenError } from '../adapters/circuitBreaker.js';
 import { GenericPrivateBankAdapter } from '../adapters/genericPrivateBankAdapter.js';
+import { parseReceiptDate } from '../adapters/liveParser.js';
 import { AdapterRegistry } from '../adapters/registry.js';
 import { TelebirrAdapter } from '../adapters/telebirrAdapter.js';
 import { TransientAdapterError } from '../adapters/types.js';
@@ -11,7 +12,7 @@ describe('Payment Rail Adapters & Circuit Breaker', () => {
     const cbe = new CbeAdapter(true);
     expect(cbe.parseInput('FT26VALID1001')).toEqual({
       referenceId: 'FT26VALID1001',
-      receiptUrl: 'https://mbreciept.cbe.com.et/?id=FT26VALID1001',
+      receiptUrl: 'https://apps.cbe.com.et:100/?id=FT26VALID1001',
     });
 
     expect(cbe.parseInput('https://mbreciept.cbe.com.et/?id=ft26abc999&amt=450')).toEqual({
@@ -103,5 +104,48 @@ describe('Payment Rail Adapters & Circuit Breaker', () => {
     expect(tbParsed.settledAmount).toBe(450);
     expect(tbParsed.recipientAccount).toBe('2519****1629');
     expect(tbParsed.senderName).toBe('Selamawit Tesfaye');
+  });
+
+  it('parses real CBE PDF layout, bilingual Telebirr HTML, and EAT (UTC+3) timestamps', () => {
+    const cbeLive = new CbeAdapter(false);
+    const cbePdfText = `
+      Commercial Bank of Ethiopia
+      Payment Information
+      Payer ABEBE KEBEDE
+      Account 1****1111
+      Receiver NUHAMIN ALEMAYEHU TEKLE
+      Account 1****6526
+      Payment Date & Time 12/2/2026, 1:08:00 AM
+      Reference No. (VAT Invoice No) FT26ABC12345
+      Transferred Amount 100.00 ETB
+    `;
+    const cbeParsed = cbeLive.extractFromLivePayload(
+      { referenceId: 'FT26ABC12345', receiptUrl: 'https://apps.cbe.com.et:100/?id=FT26ABC12345' },
+      cbePdfText
+    );
+    expect(cbeParsed.settledAmount).toBe(100);
+    expect(cbeParsed.recipientAccount).toBe('1****6526');
+    expect(
+      parseReceiptDate('12/2/2026, 1:08:00 AM', Date.parse('2026-12-01T22:15:00Z')).toISOString()
+    ).toBe('2026-12-01T22:08:00.000Z');
+
+    const tbLive = new TelebirrAdapter(false);
+    const tbBilingualHtml = `
+      <table>
+        <tr><td>የከፋይ ስም/Payer Name</td><td>Dawit Mekonnen</td></tr>
+        <tr><td>የገንዘብ ተቀባይ ቴሌብር ቁ./Credited party account no.</td><td>2519****1629</td></tr>
+        <tr><td>የክፍያ ቀን/Payment Date</td><td>02-12-2026 01:08:00</td></tr>
+        <tr><td>የተከፈለው መጠን/Settled Amount</td><td>100.00 Birr</td></tr>
+      </table>
+    `;
+    const tbParsed = tbLive.extractFromLivePayload(
+      { referenceId: 'BKA7A89XYZ', receiptUrl: 'https://transactioninfo.ethiotelecom.et/receipt/BKA7A89XYZ' },
+      tbBilingualHtml
+    );
+    expect(tbParsed.settledAmount).toBe(100);
+    expect(tbParsed.recipientAccount).toBe('2519****1629');
+    expect(
+      parseReceiptDate('02-12-2026 01:08:00', Date.parse('2026-12-01T22:15:00Z')).toISOString()
+    ).toBe('2026-12-01T22:08:00.000Z');
   });
 });

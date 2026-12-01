@@ -52,6 +52,8 @@ export function normalizeAccountNumber(provider: PaymentProvider, account: strin
     if (cleaned.startsWith('+251')) return cleaned.slice(1);
     if (cleaned.startsWith('09') && cleaned.length >= 10) return `251${cleaned.slice(1)}`;
     if (cleaned.startsWith('07') && cleaned.length >= 10) return `251${cleaned.slice(1)}`;
+    if (cleaned.startsWith('9') && cleaned.length === 9) return `251${cleaned}`;
+    if (cleaned.startsWith('7') && cleaned.length === 9) return `251${cleaned}`;
   }
   return cleaned.toUpperCase();
 }
@@ -247,6 +249,7 @@ export class VerificationService {
           recipientAccount: null,
           txTimestamp: null,
           rejectionReason: 'INVALID_RECEIPT',
+          diagnosticNote: err.message,
         });
       }
 
@@ -354,6 +357,7 @@ export class VerificationService {
       recipientAccount: string | null;
       txTimestamp: Date | null;
       rejectionReason: RejectionReason;
+      diagnosticNote?: string;
     },
     nextOrderStatus: 'REJECTED' | 'EXPIRED' = 'REJECTED'
   ): Promise<VerificationRecord> {
@@ -374,7 +378,7 @@ export class VerificationService {
     });
 
     this.emitSse(order, record);
-    return record;
+    return details.diagnosticNote ? { ...record, diagnosticNote: details.diagnosticNote } : record;
   }
 
   private emitSse(order: OrderContext, record: VerificationRecord): void {

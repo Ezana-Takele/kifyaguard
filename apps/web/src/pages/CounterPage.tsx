@@ -507,7 +507,15 @@ export function CounterPage() {
                 )}
                 {verification.rejectionReason === 'INVALID_RECEIPT' && (
                   <p className="mt-1.5 text-xs font-normal text-rose-200 break-all">
-                    Scanned data (<span className="font-mono">{verification.referenceId}</span>) is not a recognized bank/Telebirr transaction receipt URL or ID. Make sure you scan the completed transaction receipt QR, not a &ldquo;Pay Me / Receive&rdquo; QR.
+                    {verification.diagnosticNote ? (
+                      <span>{verification.diagnosticNote} · </span>
+                    ) : null}
+                    Scanned data (<span className="font-mono">{verification.referenceId}</span>). Make sure you scan the completed transaction receipt QR or paste the receipt URL/ID.
+                  </p>
+                )}
+                {verification.rejectionReason === 'EXPIRED_RECEIPT' && verification.txTimestamp && (
+                  <p className="mt-1.5 text-xs font-normal text-rose-200 font-mono">
+                    Receipt time: {new Date(verification.txTimestamp).toLocaleString()}
                   </p>
                 )}
               </div>

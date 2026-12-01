@@ -118,7 +118,7 @@ export class TelebirrAdapter implements PaymentRailAdapter {
         signal: controller.signal,
         headers: {
           Accept: 'application/json, text/html, */*',
-          'User-Agent': 'KifyaGuard/1.0',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         },
       });
 
@@ -150,17 +150,26 @@ export class TelebirrAdapter implements PaymentRailAdapter {
   extractFromLivePayload(parsed: ParsedInput, payloadText: string): NormalizedReceipt {
     const plainText = htmlToPlainText(payloadText);
 
-    const amountMatch = plainText.match(
-      /(?:Settled Amount|Total Paid Amount|Total Amount|Amount)\s*[:\-]?\s*([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i
-    );
-    const receiverMatch = plainText.match(
-      /(?:Credited Party Account No|Credited Party Account|Credited Account|Receiver Account|To Account)\s*[:\-]?\s*([0-9+*]{4,24})/i
-    );
+    if (/this request is not correct/i.test(plainText)) {
+      throw new AdapterInputError('Telebirr receipt reference was not found on Ethio Telecom');
+    }
+
+    // Handle bilingual Amharic + English labels (e.g. "Settled Amount / የተከፈለው መጠን 100.00 Birr")
+    const amountMatch =
+      plainText.match(/Settled\s*Amount[^0-9]{0,80}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ??
+      plainText.match(/Total\s*(?:Paid\s*)?Amount[^0-9]{0,80}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ??
+      plainText.match(/([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i);
+
+    const receiverMatch =
+      plainText.match(/Credited\s*party\s*account\s*no\.?[^0-9+*]{0,80}?([0-9+*]{4,24})/i) ??
+      plainText.match(/(?:Credited\s*Account|Receiver\s*Account|To\s*Account)[^0-9+*]{0,80}?([0-9+*]{4,24})/i);
+
     const payerMatch = plainText.match(
-      /(?:Payer Name|Debited Party Name|Customer Name)\s*[:\-]?\s*([A-Za-z][A-Za-z\s.]{1,60}?)(?=\s+(?:Payer|Credited|Transaction|Payment|Settled|Receipt|$))/i
+      /(?:Payer\s*Name|Debited\s*Party\s*Name|Customer\s*Name)[^A-Za-z]{0,40}?([A-Za-z][A-Za-z\s.]{1,60}?)(?=\s+(?:Payer|Credited|Transaction|Payment|Settled|Receipt|የ|$))/i
     );
+
     const dateMatch = plainText.match(
-      /(?:Payment Date|Transaction Date|Date)\s*[:\-]?\s*([0-9]{1,4}[\-/][0-9]{1,2}[\-/][0-9]{2,4}(?:\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)/i
+      /(?:Payment\s*Date|Transaction\s*(?:Date|Time)|Date)[^0-9]{0,80}?([0-9]{1,4}[\-/][0-9]{1,2}[\-/][0-9]{2,4}(?:[\s,]+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?)?)/i
     );
 
     if (!amountMatch || !receiverMatch) {

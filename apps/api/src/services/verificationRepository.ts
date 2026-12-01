@@ -29,6 +29,7 @@ export interface VerificationRecord {
   status: VerificationStatus;
   rejectionReason: RejectionReason | null;
   verifiedAt: Date;
+  diagnosticNote?: string;
 }
 
 export interface CreateVerificationParams {

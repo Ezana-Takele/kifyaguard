@@ -29,7 +29,7 @@ export function loadConfig(): AppConfig {
     sandboxMode: (process.env.SANDBOX_MODE ?? 'false') === 'true',
     adapterTimeoutMs: Number(process.env.ADAPTER_TIMEOUT_MS ?? 8000),
     amountToleranceEtb: Number(process.env.AMOUNT_TOLERANCE_ETB ?? 0),
-    orderWindowLookbackMinutes: Number(process.env.ORDER_WINDOW_LOOKBACK_MINUTES ?? 10),
+    orderWindowLookbackMinutes: Number(process.env.ORDER_WINDOW_LOOKBACK_MINUTES ?? 30),
     orderTtlMinutes: Number(process.env.ORDER_TTL_MINUTES ?? 30),
   };
 }
