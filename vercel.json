@@ -17,7 +17,15 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|sw\\.js|workbox-.*|manifest\\.webmanifest|registerSW\\.js|icon\\.svg).*)",
+      "source": "/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/counter",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/owner",
       "destination": "/index.html"
     }
   ]
