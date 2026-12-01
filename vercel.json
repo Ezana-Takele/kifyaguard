@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build --workspace=@kifyaguard/shared && npm run db:generate --workspace=@kifyaguard/api && npm run build --workspace=@kifyaguard/api && npm run build --workspace=@kifyaguard/web && if [ -n \"$DATABASE_URL\" ]; then npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma; fi",
+  "buildCommand": "npm run vercel-build",
   "outputDirectory": "apps/web/dist",
   "functions": {
     "api/index.mjs": {

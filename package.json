@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,green \"npm run dev --workspace=@kifyaguard/api\" \"npm run dev --workspace=@kifyaguard/web\"",
     "build": "npm run build --workspace=@kifyaguard/shared && npm run build --workspace=@kifyaguard/api && npm run build --workspace=@kifyaguard/web",
+    "vercel-build": "npm run db:generate && npm run build && node -e \"if(process.env.DATABASE_URL){require('child_process').execSync('npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma',{stdio:'inherit'})}\"",
     "test": "npm run test --workspace=@kifyaguard/shared && npm run test --workspace=@kifyaguard/api && npm run test --workspace=@kifyaguard/web",
     "lint": "npm run typecheck",
     "typecheck": "npm run typecheck --workspace=@kifyaguard/shared && npm run typecheck --workspace=@kifyaguard/api && npm run typecheck --workspace=@kifyaguard/web",
