@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.env
+**/.env
+*.log
+*.tsbuildinfo
+.DS_Store
+coverage/
+apps/web/dev-dist/
+photo_*.jpg

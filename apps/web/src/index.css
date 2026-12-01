@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Override html5-qrcode default styling to fit dark industrial UI */
+#qr-reader {
+  border: none !important;
+}
+#qr-reader video {
+  border-radius: 0.75rem;
+  object-fit: cover;
+}

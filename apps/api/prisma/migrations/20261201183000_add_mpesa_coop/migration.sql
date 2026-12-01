@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "PaymentProvider" ADD VALUE IF NOT EXISTS 'MPESA';
+ALTER TYPE "PaymentProvider" ADD VALUE IF NOT EXISTS 'COOP';

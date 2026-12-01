@@ -1,0 +1,158 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StaffRole {
+  OWNER
+  CASHIER
+}
+
+enum PaymentProvider {
+  CBE
+  TELEBIRR
+  AWASH
+  DASHEN
+  BOA
+  MPESA
+  COOP
+}
+
+enum OrderStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+enum VerificationStatus {
+  VERIFIED
+  REJECTED
+  PENDING_RETRY
+}
+
+model Merchant {
+  id           String   @id @default(cuid())
+  businessName String   @map("business_name")
+  ownerEmail   String   @unique @map("owner_email")
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  branches         Branch[]
+  staffUsers       StaffUser[]
+  merchantAccounts MerchantAccount[]
+  orders           Order[]
+  verifications    Verification[]
+  lockedReferences LockedReference[]
+
+  @@map("merchants")
+}
+
+model Branch {
+  id         String   @id @default(cuid())
+  merchantId String   @map("merchant_id")
+  name       String
+  location   String
+
+  merchant   Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  staffUsers StaffUser[]
+  orders     Order[]
+
+  @@index([merchantId])
+  @@map("branches")
+}
+
+model StaffUser {
+  id         String    @id @default(cuid())
+  merchantId String    @map("merchant_id")
+  branchId   String    @map("branch_id")
+  name       String
+  role       StaffRole
+  pinHash    String    @map("pin_hash")
+  isActive   Boolean   @default(true) @map("is_active")
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  orders   Order[]
+
+  @@index([merchantId, branchId])
+  @@map("staff_users")
+}
+
+model MerchantAccount {
+  id            String          @id @default(cuid())
+  merchantId    String          @map("merchant_id")
+  provider      PaymentProvider
+  accountNumber String          @map("account_number")
+  accountName   String          @map("account_name")
+  isActive      Boolean         @default(true) @map("is_active")
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@unique([merchantId, provider, accountNumber])
+  @@index([merchantId, provider, isActive])
+  @@map("merchant_accounts")
+}
+
+model Order {
+  id             String      @id @default(cuid())
+  merchantId     String      @map("merchant_id")
+  branchId       String      @map("branch_id")
+  cashierId      String      @map("cashier_id")
+  expectedAmount Decimal     @map("expected_amount") @db.Decimal(14, 2)
+  status         OrderStatus @default(PENDING)
+  createdAt      DateTime    @default(now()) @map("created_at")
+  expiresAt      DateTime    @map("expires_at")
+
+  merchant      Merchant       @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  branch        Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  cashier       StaffUser      @relation(fields: [cashierId], references: [id], onDelete: Cascade)
+  verifications Verification[]
+
+  @@index([merchantId, createdAt])
+  @@index([branchId, status])
+  @@map("orders")
+}
+
+model Verification {
+  id               String             @id @default(cuid())
+  orderId          String             @map("order_id")
+  merchantId       String             @map("merchant_id")
+  provider         PaymentProvider
+  referenceId      String             @map("reference_id")
+  rawQrOrUrl       String             @map("raw_qr_or_url")
+  claimedAmount    Decimal            @map("claimed_amount") @db.Decimal(14, 2)
+  settledAmount    Decimal?           @map("settled_amount") @db.Decimal(14, 2)
+  senderName       String?            @map("sender_name")
+  recipientAccount String?            @map("recipient_account")
+  txTimestamp      DateTime?          @map("tx_timestamp")
+  status           VerificationStatus
+  rejectionReason  String?            @map("rejection_reason")
+  verifiedAt       DateTime           @default(now()) @map("verified_at")
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId, verifiedAt])
+  @@index([orderId])
+  @@index([provider, referenceId])
+  @@map("verifications")
+}
+
+model LockedReference {
+  id          String          @id @default(cuid())
+  merchantId  String          @map("merchant_id")
+  orderId     String          @map("order_id")
+  provider    PaymentProvider
+  referenceId String          @map("reference_id")
+  lockedAt    DateTime        @default(now()) @map("locked_at")
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, referenceId])
+  @@map("locked_references")
+}
